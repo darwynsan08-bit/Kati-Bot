@@ -9,7 +9,7 @@
     "test": "node --trace-warnings --use_strict --async-stack-traces index"
   },
   "engines": {
-    "node": ">=20.18.1 <23"
+    "node": "20.18.1"
   },
   "repository": {
     "type": "git",
