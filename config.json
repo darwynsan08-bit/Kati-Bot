@@ -1,15 +1,19 @@
+
 {
   "PREFIX": "",
-  "ADMINBOT": ["61594569171175"], 
-  "BOTNAME": "ᎠᎾᏚᎾ ᏴᎾᎢ",
-  "GEMINI_KEY": "your_apikey", 
-  "MongoURl": "YourMongoURl", 
+  "ADMINBOT": [
+    "61594569171175",
+    "61582197102454"
+  ],
+  "BOTNAME": "كاتي",
+  "GEMINI_KEY": "your_apikey",
+  "MongoURL": "mongodb+srv://atshyqwkwrsaky_db_user:tuQNNS@UPuX.4t9@dosobot.avg9a5r.mongodb.net/KatiBot?retryWrites=true&w=majority",
   "fcaOptions": {
-    "online": false, 
-    "autoReconnect": true, 
+    "online": false,
+    "autoReconnect": true,
     "forceLogin": true,
     "listenEvents": true,
     "selfListen": false,
     "userAgent": "Mozilla/5.0 (iPhone; CPU iPhone OS 16_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.5 Mobile/15E148 Safari/604.1"
   }
-} 
+}
