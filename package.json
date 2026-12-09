@@ -9,7 +9,7 @@
     "test": "node --trace-warnings --use_strict --async-stack-traces index"
   },
   "engines": {
-    "node": "20.18.1"
+    "node": ">=20.18.1 <23"
   },
   "repository": {
     "type": "git",
@@ -98,6 +98,10 @@
     "cheerio": "1.0.0-rc.12",
     "canvas": "^3.2.3",
     "tar": "^7.5.21",
-    "@tootallnate/once": "^2.0.1"
+    "@tootallnate/once": "^2.0.1",
+    "better-sqlite3": "^11.10.0"
+  },
+  "resolutions": {
+    "better-sqlite3": "^11.10.0"
   }
 }
