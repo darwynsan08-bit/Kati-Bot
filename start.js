@@ -3,6 +3,14 @@ const chalk = require('chalk');
 
 let restarts = 0;
 
+// إبقاء الخدمة صاحية على Render (المجاني ينام بعد 15 دقيقة بدون زيارات)
+const SELF_URL = process.env.RENDER_EXTERNAL_URL;
+if (SELF_URL) {
+    setInterval(() => {
+        fetch(SELF_URL).catch(() => {});
+    }, 9 * 60 * 1000);
+}
+
 function startBot() {
     console.log(chalk.cyan(' [ SYSTEM ] ') + chalk.white('جاري تشغيل البوت...'));
 
@@ -32,7 +40,7 @@ function startBot() {
 }
 
 console.log(chalk.bold.blue('\n ——————————————————————————————————————————————'));
-console.log(chalk.bold.blue(' |       MIRROR BOT       |'));
+console.log(chalk.bold.blue(' |       KATIE BOT        |'));
 console.log(chalk.bold.blue(' ——————————————————————————————————————————————\n'));
 
 startBot();
