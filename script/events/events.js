@@ -4,107 +4,131 @@ const path = require('path');
 
 module.exports.config = {
     name: "احداث",
-    version: "2.1.0", 
+    version: "2.2.0",
     hasPermssion: 1,
-    credits: "Rako San",
-    description: "إرسال رسالة ترحيب مع صورة عند انضمام عضو جديد، وإشعارات للأحداث الأخرى.",
-    commandCategory: "الادمــــن",
-    usages: "on/off",
-    cooldowns: 5,
+    credits: "سايو كن",
+    description: "ترحيب الأعضاء وإشعارات أحداث المجموعة",
+    commandCategory: "النظام",
+    usages: "تلقائي",
+    cooldowns: 2
 };
 
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+async function getThreadInfoSafe(api, threadID) {
+    return new Promise(resolve => {
+        const timer = setTimeout(() => resolve(null), 4000);
+        try {
+            Promise.resolve(api.getThreadInfo(threadID)).then(
+                value => { clearTimeout(timer); resolve(value); },
+                () => { clearTimeout(timer); resolve(null); }
+            );
+        } catch (_) {
+            clearTimeout(timer);
+            resolve(null);
+        }
+    });
+}
+const progressText = percent => {
+    const filled = Math.floor(percent / 20);
+    return `جاري التشغيل... ⏳\n${"▰".repeat(filled)}${"▱".repeat(5-filled)} ${percent}%`;
+};
+
+function sendMessage(api, payload, threadID) {
+    return new Promise((resolve, reject) => {
+        let done = false;
+        const finish = (err, info) => {
+            if (done) return;
+            done = true;
+            if (err) reject(err); else resolve(info);
+        };
+        try {
+            const result = api.sendMessage(payload, threadID, finish);
+            if (result && typeof result.then === "function") result.then(info => finish(null, info), finish);
+        } catch (err) { finish(err); }
+    });
+}
+
+async function showStartupProgress(api, threadID) {
+    let sent;
+    try {
+        sent = await sendMessage(api, progressText(0), threadID);
+        if (!sent?.messageID || typeof api.editMessage !== "function") {
+            return api.sendMessage("تم الإتصال بنجاح~[✅]", threadID);
+        }
+        for (const percent of [20, 40, 60, 80, 100]) {
+            await wait(250);
+            await api.editMessage(percent === 100 ? "تم الإتصال بنجاح~[✅]" : progressText(percent), sent.messageID);
+        }
+    } catch (err) {
+        console.error("[كاتي] تعذر عرض تقدم التشغيل:", err.message || err);
+    }
+}
+
 module.exports.HakimEvent = async function({ api, event }) {
-    const { logMessageType, logMessageData, author, threadID } = event;
+    const { logMessageType, logMessageData = {}, author, threadID } = event;
     const botID = api.getCurrentUserID();
 
-    if (author === botID) return;
-
     try {
-        switch (logMessageType) {
-            case "log:subscribe":
-                if (logMessageData.addedParticipants.some(p => p.userFbId === botID)) {
-                    try {
-                        await api.changeNickname(`❴ . ❵ • ℳ𝒾𝓇𝓇ℴ𝓇 ℬℴ𝓉`, threadID, botID);
-                    } catch (e) {
-                        console.error("فشل تغيير الكنية:", e);
-                    }
-                    api.sendMessage("عمتكم وصلت •-•", threadID);
-                    return;
-                }
+        if (logMessageType === "log:subscribe") {
+            const added = logMessageData.addedParticipants || [];
+            if (added.some(p => String(p.userFbId) === String(botID))) {
+                try { await api.changeNickname("✦ كاتي", threadID, botID); }
+                catch (err) { console.error("[كاتي] تعذر تغيير الاسم:", err.message || err); }
+                return showStartupProgress(api, threadID);
+            }
+            if (String(author) === String(botID)) return;
 
-                for (const participant of logMessageData.addedParticipants) {
-                    const { userFbId, fullName } = participant;
-                    const threadInfo = await api.getThreadInfo(threadID);
-                    
-                    
-                    
-                    
-                   const backgrounds = [
-  "https://i.imgur.com/dDSh0wc.jpeg",
-  "https://i.imgur.com/UucSRWJ.jpeg",
-  "https://i.imgur.com/OYzHKNE.jpeg",
-  "https://i.imgur.com/V5L9dPi.jpeg",
-  "https://i.imgur.com/M7HEAMA.jpeg"
-];
-                    const background = backgrounds[Math.floor(Math.random() * backgrounds.length)];
-                    const text1 = fullName;
-                    const text2 = 'نورت المجموعة يا أسطورة';
-                    const text3 = `أنت العضو رقم ${threadInfo.participantIDs.length}`;
-                    const avatar = `https://graph.facebook.com/${userFbId}/picture?width=720&height=720&access_token=6628568379%7Cc1e620fa708a1d5696fb991c1bde5662`;
+            const threadInfo = await getThreadInfoSafe(api, threadID);
+            const names = added.map(p => p.fullName || "عضو جديد");
+            const mentions = added.map(p => ({ tag: p.fullName || "عضو جديد", id: p.userFbId }));
+            const text = `╭─◦─◦─◦─◦─◦─◦─◦─◦─◦─╮
+  🎉  أهـلاً وسـهـلاً
+╰─◦─◦─◦─◦─◦─◦─◦─◦─◦─╯
 
-                    
-                    const apiUrl = `https://kaiz-apis.gleeze.com/api/welcomecard?background=${encodeURIComponent(background)}&text1=${encodeURIComponent(text1)}&text2=${encodeURIComponent(text2)}&text3=${encodeURIComponent(text3)}&avatar=${encodeURIComponent(avatar)}`;
-                    
-                    
+  ◈ الـعـضـو: ${names.join("، ")}
+  ◈ الـمـجـمـوعـة: ${threadInfo?.threadName || "المجموعة"}
+  ◈ تـرتـيـبـك: #${threadInfo?.participantIDs?.length || "—"}
 
-                    const imagePath = path.join(__dirname, 'cache', `welcome-${userFbId}.png`);
-                    const response = await axios.get(apiUrl, { responseType: 'arraybuffer' });
-                    fs.writeFileSync(imagePath, response.data);
+━━━━━━━━━━━━━━━━━━━━━
+       ✦ كاتي ✦
+━━━━━━━━━━━━━━━━━━━━━`;
+            return api.sendMessage({ body: text, mentions }, threadID);
+        }
 
-                    const msg = {
-                        body: `أهلاً بك يا ${fullName} في مجموعتنا!`,
-                        attachment: fs.createReadStream(imagePath)
-                    };
+        if (String(author) === String(botID)) return;
 
-                    api.sendMessage(msg, threadID, () => fs.unlinkSync(imagePath));
-                }
-                break;
+        if (logMessageType === "log:unsubscribe") {
+            const leftID = logMessageData.leftParticipantFbId;
+            if (!leftID || String(leftID) === String(botID)) return;
+            let userName = "أحد الأعضاء";
+            try {
+                const info = await api.getUserInfo(leftID);
+                userName = info?.[leftID]?.name || userName;
+            } catch (_) {}
+            return api.sendMessage(`╭────━ 〘 إشـعـار مـغـادرة 〙 ━────╮
+┃ 🚪 غادر ${userName} المجموعة.
+╰──────────── ✦ كاتي ✦ ────────────╯`, threadID);
+        }
 
-            
-            case "log:unsubscribe":
-                const leftParticipantId = logMessageData.leftParticipantFbId;
-                try {
-                    const userInfo = await api.getUserInfo(leftParticipantId);
-                    const userName = userInfo[leftParticipantId].name;
-                    api.sendMessage(`وداعًا ${userName}، لقد غادر/ت المجموعة.`, threadID);
-                } catch (e) {
-                    api.sendMessage("أحد الأعضاء غادر المجموعة.", threadID);
-                }
-                break;
-
-            case "log:thread-admins":
-                const targetID = logMessageData.TARGET_ID;
-                const adminAction = logMessageData.ADMIN_EVENT;
-                try {
-                    const userInfo = await api.getUserInfo(targetID);
-                    const userName = userInfo[targetID].name;
-                    let message = "";
-                    if (adminAction === "add_admin") {
-                        message = `◈ ¦ إشعار: تمت ترقية ${userName} ليصبح مشرفًا.`;
-                    } else if (adminAction === "remove_admin") {
-                        message = `◈ ¦ إشعار: تمت إزالة ${userName} من الإشراف.`;
-                    }
-                    if (message) api.sendMessage(message, threadID);
-                } catch (e) {
-                    api.sendMessage("تم تحديث قائمة المشرفين.", threadID);
-                }
-                break;
+        if (logMessageType === "log:thread-admins") {
+            const targetID = logMessageData.TARGET_ID;
+            let userName = "عضو";
+            try {
+                const info = await api.getUserInfo(targetID);
+                userName = info?.[targetID]?.name || userName;
+            } catch (_) {}
+            const message = logMessageData.ADMIN_EVENT === "add_admin"
+                ? `╭────━ 〘 تـرقـيـة إشـراف 〙 ━────╮\n┃ 👑 تمت ترقية ${userName} إلى مشرف.\n╰──────────── ✦ كاتي ✦ ────────────╯`
+                : logMessageData.ADMIN_EVENT === "remove_admin"
+                    ? `╭────━ 〘 إزالـة إشـراف 〙 ━────╮\n┃ ⚙️ تمت إزالة ${userName} من الإشراف.\n╰──────────── ✦ كاتي ✦ ────────────╯`
+                    : null;
+            if (message) return api.sendMessage(message, threadID);
         }
     } catch (error) {
-        console.error("حدث خطأ في معالجة الحدث:", error);
+        console.error("[كاتي] خطأ في معالجة الحدث:", error.message || error);
     }
 };
 
 module.exports.HakimRun = async function({ api, event }) {
-    api.sendMessage("هذا الأمر يعمل تلقائيًا مع أحداث المجموعة. لا حاجة لتفعيله يدويًا.", event.threadID, event.messageID);
+    return api.sendMessage("هذا الحدث يعمل تلقائيًا مع أحداث المجموعة.", event.threadID, event.messageID);
 };
