@@ -1,110 +1,88 @@
-const moment = require('moment-timezone');
-const os = require('os');
-const deco = require('../../utils/decorations');
+const os = require("os");
+const moment = require("moment-timezone");
+const deco = require("../../utils/decorations");
+
+function dots(value) {
+    const filled = Math.max(0, Math.min(10, Math.round(value / 10)));
+    return "●".repeat(filled) + "○".repeat(10 - filled);
+}
 
 module.exports = {
     config: {
-    title: "ابتايم",
-    release: "1.0.0",
-    clearance: 0,
-    author: "Hakim Tracks",
-    summary: "عرض معلومات تفصيلية عن وقت التشغيل والاستضافة",
-    section: "عـــامـة",
-    syntax: "",
-    delay: 5,
-},
-    HakimRun: async ({ api, event }) => {
+        title: "ابتايم",
+        release: "1.6.3",
+        clearance: 0,
+        author: "سايو كن",
+        summary: "عرض معلومات السيرفر ووقت تشغيل البوت",
+        section: "النظام",
+        syntax: "ابتايم",
+        delay: 5
+    },
 
-        const startTime = Date.now();
+    HakimRun: async function ({ api, event }) {
+        try {
+            const uptime = process.uptime();
+            const days = Math.floor(uptime / 86400);
+            const hours = Math.floor((uptime % 86400) / 3600);
+            const minutes = Math.floor((uptime % 3600) / 60);
+            const seconds = Math.floor(uptime % 60);
 
+            const totalMem = os.totalmem();
+            const freeMem = os.freemem();
+            const usedMem = Math.max(0, totalMem - freeMem);
+            const memPercent = totalMem ? Math.round(usedMem / totalMem * 100) : 0;
 
-        const uptimeSeconds = process.uptime();
-        const uptimeHours = Math.floor(uptimeSeconds / 3600);
-        const uptimeMinutes = Math.floor((uptimeSeconds % 3600) / 60);
-        const uptimeSecs = Math.floor(uptimeSeconds % 60);
-        const uptimeString = `${uptimeHours.toString().padStart(2, '0')}:${uptimeMinutes.toString().padStart(2, '0')}:${uptimeSecs.toString().padStart(2, '0')}`;
+            const cpuCount = Math.max(1, os.cpus().length);
+            const cpu = process.cpuUsage();
+            const cpuPercent = Math.max(0, Math.min(100, Math.round(
+                ((cpu.user + cpu.system) / (Math.max(uptime, 1) * 1000000) / cpuCount) * 100
+            )));
 
+            const heapMB = (process.memoryUsage().heapUsed / 1048576).toFixed(2);
+            const usedMB = (usedMem / 1048576).toFixed(0);
+            const totalMB = (totalMem / 1048576).toFixed(0);
+            const commands = global.client && global.client.commands ? global.client.commands.size : 0;
+            const groups = global.data && global.data.allThreadID ? global.data.allThreadID.length : 0;
+            const users = global.data && global.data.allUserID ? global.data.allUserID.length : 0;
 
-        const hostname = os.hostname();
-        const platform = os.platform();
-        const arch = os.arch();
-        const cpus = os.cpus();
-        const cpuModel = cpus.length > 0 ? cpus[0].model : 'غير معروف';
-        const cpuCores = cpus.length;
-        const totalMem = (os.totalmem() / (1024 ** 3)).toFixed(2);
-        const freeMem = (os.freemem() / (1024 ** 3)).toFixed(2);
-        const usedMem = (totalMem - freeMem).toFixed(2);
-        const osUptime = os.uptime();
-        const osUptimeHours = Math.floor(osUptime / 3600);
-        const osUptimeMinutes = Math.floor((osUptime % 3600) / 60);
-        const osUptimeDays = Math.floor(osUptimeHours / 24);
-        const osUptimeHoursLeft = osUptimeHours % 24;
-        const osUptimeString = osUptimeDays > 0 
-            ? `${osUptimeDays} يوم، ${osUptimeHoursLeft} ساعة، ${osUptimeMinutes} دقيقة` 
-            : `${osUptimeHours} ساعة، ${osUptimeMinutes} دقيقة`;
+            let diskText = "غير متاح";
+            try {
+                const stat = require("fs").statfsSync("/");
+                const diskTotal = stat.blocks * stat.bsize;
+                const diskFree = stat.bavail * stat.bsize;
+                const diskUsed = diskTotal - diskFree;
+                diskText = `${(diskUsed / 1073741824).toFixed(1)} / ${(diskTotal / 1073741824).toFixed(1)} GB (${diskTotal ? Math.round(diskUsed / diskTotal * 100) : 0}%)`;
+            } catch (_) {}
 
+            const now = moment.tz("Africa/Khartoum").format("HH:mm:ss | YYYY/MM/DD");
+            const ping = Math.max(0, Date.now() - (event.timestamp || Date.now()));
 
-        const nodeVersion = process.version;
-        const memoryUsage = process.memoryUsage();
-        const rss = (memoryUsage.rss / (1024 ** 2)).toFixed(2);
-        const heapTotal = (memoryUsage.heapTotal / (1024 ** 2)).toFixed(2);
-        const heapUsed = (memoryUsage.heapUsed / (1024 ** 2)).toFixed(2);
+            const message = [
+                "╮───━ 〘 مـعـلـومـات الـبـوت 〙 ━──►",
+                `┃ ⏱️ وقـت الـتـشـغـيـل: ${days} يوم ${hours} ساعة ${minutes} دقيقة ${seconds} ثانية`,
+                `┃ ⚡ زمـن الـرد: ${ping} ms`,
+                `┃ 🧠 CPU: ${cpuPercent}% ${dots(cpuPercent)}`,
+                `┃ 💾 RAM: ${memPercent}% ${dots(memPercent)}`,
+                `┃ ├ المستخدم: ${usedMB} MB من ${totalMB} MB`,
+                `┃ ├ ذاكرة عملية البوت: ${heapMB} MB`,
+                `┃ └ التخزين: ${diskText}`,
+                deco.separator,
+                "╮────━ 〘 مـعـلـومـات الـنـظـام 〙 ━────►",
+                `┃ 🖥️ النظام: ${os.platform()} ${os.arch()}`,
+                `┃ ⚙️ أنوية المعالج: ${cpuCount}`,
+                `┃ 👥 المجموعات: ${groups}`,
+                `┃ 👤 المستخدمون: ${users}`,
+                `┃ 📦 الأوامر: ${commands}`,
+                `┃ 🕒 التوقيت: ${now}`,
+                "┃ 📊 حالة البوت: متصل 🟢",
+                deco.separator,
+                "╰──────────── ✦ كـاتـي ✦ ────────────╯"
+            ].join("\n");
 
-
-        const startupTime = new Date(Date.now() - uptimeSeconds * 1000);
-        const formattedStartup = moment(startupTime).tz('Africa/Cairo').format('YYYY-MM-DD HH:mm:ss');
-
-
-        const responseTime = Date.now() - startTime;
-
-
-        const memPercent = Math.min(100, Math.floor((usedMem / totalMem) * 100));
-
-
-        let content = '';
-
-
-        content += deco.titlePremium('معلومات البوت') + '\n';
-
-
-        content += deco.line(`📆 وقت بدء التشغيل: ${formattedStartup}`) + '\n';
-        content += deco.line(`⏱️ وقت تشغيل البوت: ${uptimeString}`) + '\n';
-        content += deco.line(`⚡ سرعة الاستجابة: ${responseTime}ms`) + '\n';
-
-
-        content += deco.separator + '\n';
-
-
-        content += deco.titlePremium('معلومات الاستضافة') + '\n';
-        content += deco.line(`• النظام: ${platform} (${arch})`) + '\n';
-        content += deco.line(`• المعالج: ${cpuModel} (${cpuCores} نواة)`) + '\n';
-        content += deco.line(`• الذاكرة الكلية: ${totalMem} GB`) + '\n';
-        content += deco.line(`• الذاكرة المستخدمة: ${usedMem} GB`) + '\n';
-        content += deco.line(`• الذاكرة الحرة: ${freeMem} GB`) + '\n';
-        content += deco.line(`• وقت تشغيل النظام: ${osUptimeString}`) + '\n';
-
-
-        content += deco.separator + '\n';
-
-
-        content += deco.titlePremium('🛠️ معلومات عملية البوت') + '\n';
-        content += deco.line(`• إصدار Node.js: ${nodeVersion}`) + '\n';
-        content += deco.line(`• الذاكرة المستخدمة (RSS): ${rss} MB`) + '\n';
-        content += deco.line(`• الكومة الإجمالية: ${heapTotal} MB`) + '\n';
-        content += deco.line(`• الكومة المستخدمة: ${heapUsed} MB`) + '\n';
-
-
-        content += deco.progressBar(memPercent) + '\n';
-
-
-        content += deco.separator + '\n';
-
-
-        content += deco.center('Miror Bot', 40) + '\n';
-
-
-
-
-        api.sendMessage(content, event.threadID, event.messageID);
+            return api.sendMessage(message, event.threadID, event.messageID);
+        } catch (error) {
+            console.error("[كاتي/ابتايم]", error);
+            return api.sendMessage(`⚠️ تعذر عرض معلومات التشغيل: ${error.message}`, event.threadID, event.messageID);
+        }
     }
 };
