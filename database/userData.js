@@ -12,7 +12,9 @@ const avatarDir = path.join(__dirname, '../avatars');
 
 if (!fs.existsSync(avatarDir)) fs.mkdirSync(avatarDir, { recursive: true });
 
-mongoose.connect(mongoURI)
+mongoose.set('bufferTimeoutMS', 4000);
+
+mongoose.connect(mongoURI, { serverSelectionTimeoutMS: 8000, maxPoolSize: 10 })
     .then(() => logger.success(`متصل بـ MongoDB بنجاح [Instance: ${instanceID}]`))
     .catch(err => logger.error(`فشل الاتصال بـ MongoDB: ${err.message}`));
 
@@ -105,6 +107,23 @@ async function downloadAvatar(userID, url) {
         return null;
     }
 }
+
+// ===== ذاكرة مؤقتة لتسريع الرد =====
+const cache = new Map();
+function cget(key) {
+    const e = cache.get(key);
+    if (e && e.exp > Date.now()) return e.val;
+    cache.delete(key);
+    return undefined;
+}
+function cset(key, val, ttl = 30000) {
+    cache.set(key, { val, exp: Date.now() + ttl });
+    return val;
+}
+setInterval(() => {
+    const n = Date.now();
+    for (const [k, e] of cache) if (e.exp < n) cache.delete(k);
+}, 120000).unref();
 
 const BanSystem = {
     globalBan: async (userId, bannedBy, reason = "لا يوجد سبب", duration = null) => {
@@ -214,9 +233,15 @@ const BanSystem = {
 
     checkUserAccess: async (userId, groupId, isAdminBot = false) => {
         if (isAdminBot) return { allowed: true };
-        if (await BanSystem.isWhitelisted(userId)) return { allowed: true };
-        
-        const globalBan = await BanSystem.isGloballyBanned(userId);
+
+        const [whitelisted, globalBan, localBan] = await Promise.all([
+            BanSystem.isWhitelisted(userId),
+            BanSystem.isGloballyBanned(userId),
+            groupId ? BanSystem.isLocallyBanned(userId, groupId) : null
+        ]);
+
+        if (whitelisted) return { allowed: true };
+
         if (globalBan) {
             return {
                 allowed: false,
@@ -224,18 +249,15 @@ const BanSystem = {
                 type: 'global'
             };
         }
-        
-        if (groupId) {
-            const localBan = await BanSystem.isLocallyBanned(userId, groupId);
-            if (localBan) {
-                return {
-                    allowed: false,
-                    reason: `✔ تم حظرك في هذه المجموعة\n السبب: ${localBan.reason}\n بواسطة: ${localBan.banned_by}`,
-                    type: 'local'
-                };
-            }
+
+        if (localBan) {
+            return {
+                allowed: false,
+                reason: `✔ تم حظرك في هذه المجموعة\n السبب: ${localBan.reason}\n بواسطة: ${localBan.banned_by}`,
+                type: 'local'
+            };
         }
-        
+
         return { allowed: true };
     },
 
@@ -252,12 +274,39 @@ const BanSystem = {
     }
 };
 
+// تخزين نتائج الفحص 30 ثانية، وتفريغها عند أي تعديل (حظر/رفع حظر/قائمة بيضاء)
+for (const name of ['isGloballyBanned', 'isGroupBanned', 'isLocallyBanned', 'isWhitelisted']) {
+    const orig = BanSystem[name];
+    BanSystem[name] = async (...args) => {
+        const ck = name + ':' + args.join('|');
+        const hit = cget(ck);
+        if (hit !== undefined) return hit;
+        const t0 = Date.now();
+        const val = await orig(...args);
+        const ms = Date.now() - t0;
+        if (ms > 300) logger.info(`[بطء DB] ${name} أخذ ${ms}ms`);
+        return cset(ck, val === undefined ? null : val, 30000);
+    };
+}
+for (const name of ['globalBan', 'globalUnban', 'banGroup', 'unbanGroup', 'localBan', 'localUnban', 'addToWhitelist', 'removeFromWhitelist']) {
+    const orig = BanSystem[name];
+    BanSystem[name] = async (...args) => {
+        const r = await orig(...args);
+        for (const k of cache.keys()) if (!k.startsWith('user:')) cache.delete(k);
+        return r;
+    };
+}
+
 module.exports = {
     get: async (id) => {
+        const ck = 'user:' + String(id);
+        const hit = cget(ck);
+        if (hit !== undefined) return hit ? { ...hit } : null;
         try {
             const user = await User.findOne({ instanceID, id: String(id) }).lean();
-            if (!user) return null;
-            return { ...user, ...user.extraData };
+            const val = user ? { ...user, ...user.extraData } : null;
+            cset(ck, val, 20000);
+            return val ? { ...val } : null;
         } catch (e) {
             return null;
         }
@@ -279,11 +328,10 @@ module.exports = {
             }
         }
         await user.save();
+        cache.delete('user:' + String(id));
     },
 
     create: async (id, name, nickname = "") => {
-        const url = await getAvatarUrl(id);
-        await downloadAvatar(id, url);
         await User.create({
             instanceID,
             id: String(id),
@@ -292,7 +340,10 @@ module.exports = {
             createDate: Date.now(),
             isRegistered: nickname ? 1 : 0
         });
+        cache.delete('user:' + String(id));
         logger.loader(`مستخدم جديد: ${name} [${id}]`, 'event');
+        // تحميل الصورة في الخلفية بدون تأخير الرد
+        getAvatarUrl(id).then(url => downloadAvatar(id, url)).catch(() => {});
     },
 
     addExp: async (id, amount) => {
@@ -308,6 +359,7 @@ module.exports = {
             logger.info(`اللاعب ${id} ارتفع للمستوى ${user.level}`);
         }
         await user.save();
+        cache.delete('user:' + String(id));
     },
     
     banSystem: BanSystem,       
