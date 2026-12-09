@@ -1,125 +1,75 @@
-const fs = require('fs-extra');
-const path = require('path');
-const axios = require('axios');
+const BOT_NAME = "كاتي";
+const DEVELOPER_NAME = "سايو كن";
 
 module.exports.config = {
     title: "اوامر",
-    release: "2.0.1",
+    release: "3.0.0",
     clearance: 0,
-    author: "Hakim Tracks",
-    summary: "عرض قائمة الأوامر أو تفاصيل أمر معين",
-    section: "عـــامـة",
+    author: DEVELOPER_NAME,
+    summary: "عرض قائمة الأوامر الموجودة فعلياً أو تفاصيل أمر معين",
+    section: "النظام",
     syntax: "اوامر [اسم الأمر]",
-    delay: 5,
+    delay: 2
 };
 
-const IMAGE_URL = "https://i.postimg.cc/zX8GQwtz/68747470733a2f2f692e696d6775722e636f6d2f61414f353873512e6a706567.jpg";
-const LOCAL_IMG_PATH = path.join(__dirname, "img", "menu.png");
-const FALLBACK_IMG_PATH = path.join(__dirname, "cache", "menu.jpg");
-const BOT_NAME = "Mirror Bot v2.0.1";
-const DEVELOPER_NAME = "Hakim Tracks";
-
-async function getImageStream() {
-  
-  if (fs.existsSync(LOCAL_IMG_PATH)) {
-    return fs.createReadStream(LOCAL_IMG_PATH);
+function getCommands() {
+    const map = Mirror.client?.commands;
+    const unique = new Map();
+    if (!map) return unique;
+    for (const cmd of map.values()) {
+        const title = cmd?.config?.title;
+        if (title && !unique.has(title)) unique.set(title, cmd);
+    }
+    return unique;
 }
 
-  
-  fs.ensureDirSync(path.dirname(FALLBACK_IMG_PATH));
-  if (!fs.existsSync(FALLBACK_IMG_PATH)) {
-    try {
-        const res = await axios.get(IMAGE_URL, { responseType: "arraybuffer"});
-        fs.writeFileSync(FALLBACK_IMG_PATH, res.data);
-    } catch (e) {
-        console.error("Error downloading help image:", e);
-        return null;
-    }
-}
+module.exports.HakimRun = async function({ api, event, args = [] }) {
+    const commands = getCommands();
+    const name = args.join(" ").trim().toLowerCase();
 
-  return fs.createReadStream(FALLBACK_IMG_PATH);
-}
-
-
-
-module.exports.HakimRun = async function({ api, event, args }) {
-  const { threadID } = event;
-  const commandsMap = Mirror.client.commands;
-
-  const uniqueCommands = new Map();
-  for (const [alias, cmd] of commandsMap.entries()) {
-    if (cmd.config && cmd.config.title && !uniqueCommands.has(cmd.config.title)) {
-      uniqueCommands.set(cmd.config.title, cmd);
-    }
-  }
-
-  if (args.length === 0) {
-    
-    const grouped = {};
-    for (const [title, cmd] of uniqueCommands.entries()) {  
-      const cat = cmd.config.section || "بدون فئة";
-      if (!grouped[cat]) grouped[cat] = [];
-      grouped[cat].push(title);
+    if (name) {
+        const command = [...commands.values()].find(cmd => {
+            const c = cmd.config || {};
+            return c.title?.toLowerCase() === name ||
+                (Array.isArray(c.aliases) && c.aliases.some(a => String(a).toLowerCase() === name));
+        });
+        if (!command) return api.sendMessage(`❌ الأمر "${name}" غير موجود في البوت.`, event.threadID, event.messageID);
+        const c = command.config;
+        const permission = {0:"عضو",1:"مشرف المجموعة",2:"مطور البوت"};
+        const details = `╮────━ 〘 تـفـاصـيـل الأمـر 〙 ━────►
+┃ الاسم : ${c.title}
+┃ الصلاحية : ${permission[c.clearance] || "غير محددة"}
+┃ القسم : ${c.section || "عام"}
+┃ الوصف : ${c.summary || "لا يوجد وصف"}
+┃ الاستخدام : ${c.syntax || c.title}
+┃ الانتظار : ${c.delay || 2} ثانية
+╯────────────────────►`;
+        return api.sendMessage(details, event.threadID, event.messageID);
     }
 
-    
-    let msg = ``;
-    msg += `╮───────∙⋆⋅ ※ ⋅⋆∙───────╭\n`; 
-    msg += `    قـــائــمــة الاوامـــــر\n`; 
-    msg += `╯───────∙⋆⋅ ※ ⋅⋆∙───────╰\n\n`; 
-    for (const [category, list] of Object.entries(grouped)) {
-      
-      msg += `╮────∙⋆⋅「 ${category} 」\n`;
-      
-      let commandLines = [];
-      for (let i = 0; i < list.length; i += 3) {
-        const chunk = list.slice(i, i + 3);
-        
-        commandLines.push("│ › " + chunk.join('  ›  '));
-      }
-      msg += commandLines.join('\n') + '\n';
-      
-      
-      msg += `╯───────∙⋆⋅ ※ ⋅⋆∙───────◈\n\n`;
+    const groups = new Map();
+    for (const [title, cmd] of commands) {
+        const section = cmd.config.section || "أوامر أخرى";
+        if (!groups.has(section)) groups.set(section, []);
+        groups.get(section).push(title);
     }
 
-    
-    msg += `╮───────∙⋆⋅ ※ ⋅⋆∙───────◈\n`;
-    msg += `│ الاوامــر : ${uniqueCommands.size}\n`;
-    msg += `│ اســم الــبــوت : ${BOT_NAME}\n`;
-    msg += `│ الــمــالــلك : ${DEVELOPER_NAME}\n`;
-    msg += `│ اسـتـخــدم : اوامر [اسم الامر] `; 
-    msg += `╯───────∙⋆⋅ ※ ⋅⋆∙───────◈\n`;
-
-    const imageStream = await getImageStream();
-    return api.sendMessage({ body: msg, attachment: imageStream }, threadID);
-  }
-
-  
-  const commandName = args.join(" ").trim().toLowerCase();
-  const command = uniqueCommands.get(commandName) || Array.from(uniqueCommands.values()).find(c => (c.config.title && c.config.title.toLowerCase() === commandName) || (c.config.aliases && c.config.aliases.includes(commandName)));
-
-  if (!command) {
-    return api.sendMessage(`❌ الأمر "${commandName}" غير موجود.`, threadID);
-  }
-
-  const permMap = { 0: "عضو", 1: "أدمن المجموعة", 2: "مطور البوت" };
-  const { title, clearance, section, summary, syntax, delay } = command.config;
-
-  const details = `╮────∙⋆⋅「 تفاصيل 」⋅⋆∙────╭
-│
-│  ◈ الاســم : ${title}
-│  ◈ الصلاحية : ${permMap[clearance] || "غير محددة"}
-│  ◈ الفئــة : ${section || "غير محددة"}
-│
-│  ◈ الوصــف : ${summary || "لا يوجد وصف"}
-│  ◈ الاستخدام : ${syntax || title}
-│
-│  ◈ الـمـدة : ${delay || 5} ثوانٍ
-│  ◈ المطــور : ${DEVELOPER_NAME}
-│
-╯───────∙⋆⋅ ※ ⋅⋆∙───────╰`;
-
-  const imageStream = await getImageStream();
-  return api.sendMessage({ body: details, attachment: imageStream }, threadID);
+    let msg = `╮───━ 〘 قـائـمـة الـاوامـر 〙 ━──►
+      أهلاً بك 👋
+┃╻👤╹↵ الـمـسـتـخـدم
+⇦ ❮${event.senderID || "عضو"}❯
+╮────━ 〘 الاوامـر 〙 ━────►
+`;
+    for (const [section, names] of groups) {
+        msg += `┃\n┃ 📌 ❰ ${section} ❱\n`;
+        for (let i = 0; i < names.length; i += 4) {
+            msg += `┃   ${names.slice(i, i + 4).join("  ")}\n`;
+        }
+    }
+    msg += `┃\n┃ 📦 عدد الأوامر الفعلية: ${commands.size}
+┃ 🤖 البوت: ${BOT_NAME}
+┃ 👑 المطور: ${DEVELOPER_NAME}
+╯───────━─━────━───►
+💡 اوامر [أمر] ← تفاصيل أي أمر`;
+    return api.sendMessage(msg, event.threadID, event.messageID);
 };
