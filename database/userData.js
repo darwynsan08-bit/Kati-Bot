@@ -108,18 +108,27 @@ async function downloadAvatar(userID, url) {
     }
 }
 
-// ===== ذاكرة مؤقتة لتسريع الرد =====
+// ===== ذاكرة مؤقتة ذكية (تعرض النتيجة القديمة فوراً وتحدثها بالخلفية) =====
 const cache = new Map();
-function cget(key) {
+const refreshing = new Set();
+
+function swr(key, loader, fresh, stale) {
+    const now = Date.now();
     const e = cache.get(key);
-    if (e && e.exp > Date.now()) return e.val;
-    cache.delete(key);
-    return undefined;
+    const load = () => loader().then(v => {
+        cache.set(key, { val: v, t: Date.now(), exp: Date.now() + stale });
+        return v;
+    });
+    if (e && now < e.exp) {
+        if (now - e.t > fresh && !refreshing.has(key)) {
+            refreshing.add(key);
+            load().catch(() => {}).finally(() => refreshing.delete(key));
+        }
+        return Promise.resolve(e.val);
+    }
+    return load();
 }
-function cset(key, val, ttl = 30000) {
-    cache.set(key, { val, exp: Date.now() + ttl });
-    return val;
-}
+
 setInterval(() => {
     const n = Date.now();
     for (const [k, e] of cache) if (e.exp < n) cache.delete(k);
@@ -274,19 +283,16 @@ const BanSystem = {
     }
 };
 
-// تخزين نتائج الفحص 30 ثانية، وتفريغها عند أي تعديل (حظر/رفع حظر/قائمة بيضاء)
+// فحص الحظر: أول مرة فقط يسأل قاعدة البيانات، بعدها يرد فوراً من الذاكرة
 for (const name of ['isGloballyBanned', 'isGroupBanned', 'isLocallyBanned', 'isWhitelisted']) {
     const orig = BanSystem[name];
-    BanSystem[name] = async (...args) => {
-        const ck = name + ':' + args.join('|');
-        const hit = cget(ck);
-        if (hit !== undefined) return hit;
+    BanSystem[name] = (...args) => swr(name + ':' + args.join('|'), async () => {
         const t0 = Date.now();
         const val = await orig(...args);
         const ms = Date.now() - t0;
         if (ms > 300) logger.info(`[بطء DB] ${name} أخذ ${ms}ms`);
-        return cset(ck, val === undefined ? null : val, 30000);
-    };
+        return val === undefined ? null : val;
+    }, 30000, 120000);
 }
 for (const name of ['globalBan', 'globalUnban', 'banGroup', 'unbanGroup', 'localBan', 'localUnban', 'addToWhitelist', 'removeFromWhitelist']) {
     const orig = BanSystem[name];
@@ -299,13 +305,11 @@ for (const name of ['globalBan', 'globalUnban', 'banGroup', 'unbanGroup', 'local
 
 module.exports = {
     get: async (id) => {
-        const ck = 'user:' + String(id);
-        const hit = cget(ck);
-        if (hit !== undefined) return hit ? { ...hit } : null;
         try {
-            const user = await User.findOne({ instanceID, id: String(id) }).lean();
-            const val = user ? { ...user, ...user.extraData } : null;
-            cset(ck, val, 20000);
+            const val = await swr('user:' + String(id), async () => {
+                const user = await User.findOne({ instanceID, id: String(id) }).lean();
+                return user ? { ...user, ...user.extraData } : null;
+            }, 20000, 600000);
             return val ? { ...val } : null;
         } catch (e) {
             return null;
