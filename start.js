@@ -29,7 +29,7 @@ let restarts = 0;
 function startBot() {
     console.log(chalk.cyan(' [ SYSTEM ] ') + chalk.white('جاري تشغيل البوت...'));
 
-    const child = spawn(process.execPath, ['--max-old-space-size=400', '--dns-result-order=ipv4first', 'index.js'], {
+    const child = spawn(process.execPath, ['--max-old-space-size=400', '--dns-result-order=ipv4first', '--require', './profiler.js', 'index.js'], {
         cwd: __dirname,
         stdio: 'inherit',
         env: { ...process.env, UV_THREADPOOL_SIZE: '8' }
