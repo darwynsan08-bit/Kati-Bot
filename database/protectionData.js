@@ -37,10 +37,19 @@ protectionSchema.index({ instanceID: 1, threadID: 1 }, { unique: true });
 
 const Protection = mongoose.model('Protection', protectionSchema);
 
+// ذاكرة مؤقتة: نفس الكائن يرجع للمستدعي، فالتعديل ثم save() يشتغل مثل قبل
+const cache = new Map();
+const TTL = 60000;
+
 module.exports = {
     get: async (threadID) => {
+        const key = String(threadID);
+        const hit = cache.get(key);
+        if (hit && hit.exp > Date.now()) return hit.doc;
         try {
-            return await Protection.findOne({ instanceID, threadID: String(threadID) });
+            const doc = await Protection.findOne({ instanceID, threadID: key });
+            cache.set(key, { doc, exp: Date.now() + TTL });
+            return doc;
         } catch (e) {
             return null;
         }
@@ -56,6 +65,7 @@ module.exports = {
                 oldImage: info.imageSrc || null
             });
             await doc.save();
+            cache.set(String(threadID), { doc, exp: Date.now() + TTL });
             return doc;
         } catch (e) {
             console.error("[حماية] خطأ في إنشاء السجل:", e);
